@@ -30,6 +30,7 @@ import { FaInstagram } from "react-icons/fa";
 import {
   addressValidator,
   emailValidator,
+  formatToBackendIST,
   mobileValidator,
   nameValidator,
   selectValidator,
@@ -350,7 +351,7 @@ export default function PersonalInfo({ userFulldetails }) {
 
     const pdf = await pdfjs.getDocument({
       data: arrayBuffer,
-      workerSrc: PDF_WORKER_URL,
+      workerSrc: pdfjs.GlobalWorkerOptions.workerSrc,
     }).promise;
 
     let text = "";
@@ -507,7 +508,7 @@ export default function PersonalInfo({ userFulldetails }) {
       guardian_phone_code: "+91",
       guardian_phone: parentMobile,
       gender: gender,
-      dob: dateOfBirth,
+      dob: formatToBackendIST(dateOfBirth),
       linked_in: linkedinLink,
       instagram: instagramLink,
       current_state: currentStateId,
@@ -1198,7 +1199,7 @@ export default function PersonalInfo({ userFulldetails }) {
               <Document
                 file={previewUrl}
                 options={{
-                  workerSrc: PDF_WORKER_URL,
+                  workerSrc: pdfjs.GlobalWorkerOptions.workerSrc,
                   cMapUrl: `https://unpkg.com/pdfjs-dist@5.4.296/cmaps/`,
                   cMapPacked: true,
                 }}

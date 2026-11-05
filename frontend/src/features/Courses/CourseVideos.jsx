@@ -527,11 +527,12 @@ export default function CourseVideos({
                 controlsList="nodownload"
                 className="courses_iframevideos"
                 autoPlay
+                playsInline
                 onEnded={handleVideoEnd}
               >
                 <source
                   src={`${import.meta.env.VITE_API_URL}${activeVideo?.file_path}`}
-                  type="video/mp4"
+                  // type="video/mp4"
                 />
                 Your browser does not support the video tag.
               </video>
