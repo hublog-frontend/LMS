@@ -1,14 +1,11 @@
 const VideoModel = require("../model/VideoModel");
-const compressVideo = require("../validation/CompressVideo");
-const { uploadFileToDrive } = require("../config/googleDrive");
-const fssync = require("fs");
+const { validateGoogleDriveVideo } = require("../config/googleDrive");
 const fs = require("fs/promises");
 const path = require("path");
-const { getVideoDurationInSeconds } = require("get-video-duration");
 
 class VideoController {
   static async uploadContent(request, response) {
-    const { module_id, content_type, title, folder_id } = request.body;
+    const { module_id, content_type, title, content_url } = request.body;
 
     try {
       if (!module_id || !content_type) {
@@ -17,103 +14,40 @@ class VideoController {
         });
       }
 
-      let contentDate;
+      let contentData;
 
       switch (content_type) {
-        case "video":
-          if (!request.file) {
+        case "google_drive": {
+          if (!content_url) {
             return response
               .status(400)
-              .send({ message: "No video file uploaded" });
+              .send({ message: "Google Drive URL is required" });
           }
 
-          const originalPath = request.file.path;
-          const duration = await getVideoDurationInSeconds(originalPath);
-          const compressedPath = path.join(
-            path.dirname(originalPath),
-            "compressed-" + path.basename(originalPath),
-          );
+          const driveMeta = await validateGoogleDriveVideo(content_url);
 
-          // Prepare content data (save original path)
-          contentDate = {
-            type: "video",
-            fileName: request.file.filename,
-            originalname: request.file.originalname,
-            size: fssync.statSync(originalPath).size,
-            duration: duration, // in seconds
-            mimetype: request.file.mimetype,
-            path: `/uploads/course-videos/${request.file.filename}`, // public path (same)
-          };
-
-          // ✅ Save to DB immediately (show original)
-          const contentId = await VideoModel.createContent(
-            module_id,
-            title,
-            contentDate,
-          );
-
-          // ✅ Respond to client (with original video path)
-          response.status(201).send({
-            message: "Video uploaded successfully",
-            data: {
-              contentId,
-              type: content_type,
-              path: contentDate.path, // original shown immediately
-            },
-          });
-
-          // ⏳ Compress in background, then replace original file
-          compressVideo(originalPath, compressedPath)
-            .then(() => fs.unlink(originalPath)) // delete original
-            .then(() => fs.rename(compressedPath, originalPath)) // replace with compressed
-            .catch((err) => {
-              console.error("Compression failed:", err.message);
-            });
-
-          return;
-
-        case "google_drive":
-          if (!request.file) {
-            return response
-              .status(400)
-              .send({ message: "No video file uploaded" });
-          }
-
-          const driveUploadPath = request.file.path;
-          const driveDuration =
-            await getVideoDurationInSeconds(driveUploadPath);
-
-          // Upload to Google Drive using utility
-          const driveResult = await uploadFileToDrive(
-            driveUploadPath,
-            request.file.originalname,
-            folder_id || null,
-            request.file.mimetype,
-          );
-
-          contentDate = {
+          contentData = {
             type: "google_drive",
-            fileName: driveResult.fileId,
-            originalname: request.file.originalname,
-            size: fssync.statSync(driveUploadPath).size,
-            duration: driveDuration,
-            mimetype: request.file.mimetype,
-            path: driveResult.webViewLink, // This will be used in iframe/embed
+            fileName: driveMeta.fileId,
+            originalname: driveMeta.originalName,
+            size: driveMeta.size,
+            duration: driveMeta.duration,
+            mimetype: driveMeta.mimeType,
+            path:
+              driveMeta.embedPath ||
+              `https://drive.google.com/file/d/${driveMeta.fileId}/preview`,
           };
-
-          // Clean up the local file after upload to Drive
-          await fs.unlink(driveUploadPath);
           break;
+        }
 
         case "youtube":
-          const { content_url } = request.body;
           if (!content_url) {
             return response
               .status(400)
               .send({ message: "YouTube URL is required" });
           }
 
-          contentDate = {
+          contentData = {
             type: "youtube",
             fileName: null,
             originalname: null,
@@ -124,14 +58,16 @@ class VideoController {
           break;
 
         default:
-          return response.status(400).send({ message: "Invalid content type" });
+          return response.status(400).send({
+            message:
+              "Invalid content type. Only Google Drive and YouTube links are supported.",
+          });
       }
 
-      // This part will run only for non-video types (youtube, google_drive)
       const contentId = await VideoModel.createContent(
         module_id,
         title,
-        contentDate,
+        contentData,
       );
 
       return response.status(201).send({
@@ -139,13 +75,15 @@ class VideoController {
         data: {
           contentId,
           type: content_type,
-          path: contentDate.path,
+          path: contentData.path,
         },
       });
     } catch (error) {
       console.error(error);
-      return response.status(500).send({
-        message: "Failed to upload content",
+      const status = error.statusCode || 500;
+      return response.status(status).send({
+        message:
+          status === 400 ? error.message : "Failed to upload content",
         details: error.message,
       });
     }
@@ -159,7 +97,13 @@ class VideoController {
           __dirname,
           `../uploads/course-videos/${filename}`,
         );
-        await fs.unlink(filePath);
+        try {
+          await fs.unlink(filePath);
+        } catch (err) {
+          if (err.code !== "ENOENT") {
+            throw err;
+          }
+        }
       }
       const result = await VideoModel.deleteContent(id);
       response.status(200).send({
@@ -168,6 +112,22 @@ class VideoController {
     } catch (error) {
       response.status(500).send({
         message: "Error deleting content",
+        details: error.message,
+      });
+    }
+  }
+
+  static async updateVideoTitle(request, response) {
+    const { id, title } = request.body;
+    try {
+      const result = await VideoModel.updateVideoTitle(id, title);
+      return response.status(200).send({
+        message: "Video title updated successfully",
+        data: result,
+      });
+    } catch (error) {
+      return response.status(500).send({
+        message: "Error updating video title",
         details: error.message,
       });
     }

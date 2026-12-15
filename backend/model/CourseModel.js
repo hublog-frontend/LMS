@@ -29,6 +29,55 @@ const CourseModel = {
     }
   },
 
+  updateCourse: async (course_id, course_name, image, description, outcomes) => {
+    try {
+      if (!course_id) throw new Error("Course ID is required");
+
+      const [existing] = await pool.query(
+        `SELECT id, course_name, base64string, description, outcomes FROM course WHERE id = ? AND is_active = 1`,
+        [course_id],
+      );
+
+      if (existing.length === 0) throw new Error("Course not found");
+
+      const nextName =
+        course_name !== undefined ? String(course_name).trim() : existing[0].course_name;
+      const nextImage =
+        image !== undefined ? image : existing[0].base64string;
+      const nextDescription =
+        description !== undefined ? String(description).trim() : existing[0].description;
+      const nextOutcomes =
+        outcomes !== undefined ? String(outcomes).trim() : existing[0].outcomes;
+
+      if (!nextName || nextName.length <= 2)
+        throw new Error("Course name is invalid");
+      if (!nextImage) throw new Error("Course banner is required");
+      if (!nextDescription || nextDescription.length <= 2)
+        throw new Error("Course description is invalid");
+      if (!nextOutcomes || nextOutcomes.length <= 2)
+        throw new Error("Course outcomes are invalid");
+
+      const [isExists] = await pool.query(
+        `SELECT id FROM course WHERE course_name = ? AND id != ? AND is_active = 1`,
+        [nextName, course_id],
+      );
+
+      if (isExists.length > 0)
+        throw new Error("The course name already exists");
+
+      const [result] = await pool.query(
+        `UPDATE course
+         SET course_name = ?, base64string = ?, description = ?, outcomes = ?
+         WHERE id = ? AND is_active = 1`,
+        [nextName, nextImage, nextDescription, nextOutcomes, course_id],
+      );
+
+      return result.affectedRows;
+    } catch (error) {
+      throw new Error(error.message);
+    }
+  },
+
   getCourses: async (course_id, searchName) => {
     try {
       const queryParams = [];
@@ -130,6 +179,47 @@ const CourseModel = {
       );
 
       return insertModule.affectedRows;
+    } catch (error) {
+      throw new Error(error.message);
+    }
+  },
+
+  updateModule: async (module_id, course_id, module_name, title) => {
+    try {
+      if (!module_id) throw new Error("Module ID is required");
+
+      const [existing] = await pool.query(
+        `SELECT id, course_id, module_name, title FROM module WHERE id = ? AND is_active = 1`,
+        [module_id],
+      );
+
+      if (existing.length === 0) throw new Error("Module not found");
+
+      const targetCourseId = course_id || existing[0].course_id;
+      const nextModuleName =
+        module_name !== undefined ? String(module_name).trim() : existing[0].module_name;
+      const nextTitle =
+        title !== undefined ? String(title).trim() : existing[0].title;
+
+      if (!nextModuleName || nextModuleName.length <= 2)
+        throw new Error("Module name is invalid");
+      if (!nextTitle || nextTitle.length <= 2)
+        throw new Error("Module title is invalid");
+
+      const [isExists] = await pool.query(
+        `SELECT id FROM module WHERE module_name = ? AND course_id = ? AND id != ? AND is_active = 1`,
+        [nextModuleName, targetCourseId, module_id],
+      );
+
+      if (isExists.length > 0)
+        throw new Error("The module name already exists");
+
+      const [result] = await pool.query(
+        `UPDATE module SET module_name = ?, title = ? WHERE id = ? AND is_active = 1`,
+        [nextModuleName, nextTitle, module_id],
+      );
+
+      return result.affectedRows;
     } catch (error) {
       throw new Error(error.message);
     }

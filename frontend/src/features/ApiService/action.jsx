@@ -159,10 +159,28 @@ export const createCourse = async (payload) => {
   }
 };
 
+export const updateCourse = async (payload) => {
+  try {
+    const response = await api.put("/api/updateCourse", payload);
+    return response;
+  } catch (error) {
+    throw error;
+  }
+};
+
 //module api's
 export const createModule = async (payload) => {
   try {
     const response = await api.post("/api/createModule", payload);
+    return response;
+  } catch (error) {
+    throw error;
+  }
+};
+
+export const updateModule = async (payload) => {
+  try {
+    const response = await api.put("/api/updateModule", payload);
     return response;
   } catch (error) {
     throw error;
@@ -228,6 +246,24 @@ export const getTestHistory = async (payload) => {
 export const getVideos = async (payload) => {
   try {
     const response = await api.get(`/api/getVideos`, { params: payload });
+    return response;
+  } catch (error) {
+    throw error;
+  }
+};
+
+export const uploadContent = async (payload) => {
+  try {
+    const response = await api.post(`/api/uploadContent`, payload);
+    return response;
+  } catch (error) {
+    throw error;
+  }
+};
+
+export const updateVideoTitle = async (payload) => {
+  try {
+    const response = await api.put(`/api/updateVideoTitle`, payload);
     return response;
   } catch (error) {
     throw error;

@@ -95,15 +95,6 @@ const ShowModal = () => {
 };
 
 //video's api's
-export const uploadCourseVideo = async (payload) => {
-  try {
-    const response = await api.post(`/api/uploadContent`, payload);
-    return response;
-  } catch (error) {
-    throw error;
-  }
-};
-
 export const deleteCourseVideo = async (params) => {
   try {
     const response = await api.delete(`/api/deleteContent`, { params });

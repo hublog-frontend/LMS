@@ -1,7 +1,7 @@
 const express = require("express");
 const router = express.Router();
 
-const { verifyToken } = require("../validation/Validation");
+const { verifyToken, verifyAdmin } = require("../validation/Validation");
 const LoginController = require("../controller/LoginController");
 const CourseController = require("../controller/CourseController");
 const UserController = require("../controller/UserController");
@@ -28,8 +28,20 @@ router.get(
 );
 
 router.post("/createCourse", verifyToken, CourseController.createCourse);
+router.put(
+  "/updateCourse",
+  verifyToken,
+  verifyAdmin,
+  CourseController.updateCourse,
+);
 router.get("/getCourses", verifyToken, CourseController.getCourses);
 router.post("/createModule", verifyToken, CourseController.createModule);
+router.put(
+  "/updateModule",
+  verifyToken,
+  verifyAdmin,
+  CourseController.updateModule,
+);
 router.get("/getModules", verifyToken, CourseController.getModules);
 router.post("/insertReview", verifyToken, CourseController.insertReview);
 router.get("/getReviews", verifyToken, CourseController.getReviews);
@@ -59,11 +71,18 @@ router.delete("/deleteProject", verifyToken, UserController.deleteProject);
 
 router.post(
   "/uploadContent",
-  upload.uploadCourseVideo.single("content"),
+  verifyToken,
+  verifyAdmin,
   VideoController.uploadContent,
 );
 router.get("/getVideos", VideoController.getCourseVideos);
 router.delete("/deleteContent", VideoController.deleteContent);
+router.put(
+  "/updateVideoTitle",
+  verifyToken,
+  verifyAdmin,
+  VideoController.updateVideoTitle,
+);
 router.delete(
   "/deleteCertificate",
   verifyToken,

@@ -1,15 +1,13 @@
 import React, { useState, useEffect } from "react";
-import { Row, Col, Tabs, Button, Drawer, Upload, Modal, Skeleton } from "antd";
+import { Row, Col, Tabs, Button, Drawer, Modal, Skeleton, Tooltip } from "antd";
 import { IoArrowBackOutline } from "react-icons/io5";
 import { FaRegNoteSticky } from "react-icons/fa6";
 import { LuClock4 } from "react-icons/lu";
 import { IoIosArrowDown } from "react-icons/io";
-import { FiVideo } from "react-icons/fi";
-import { FiBookmark } from "react-icons/fi";
+import { FiVideo, FiBookmark, FiEdit } from "react-icons/fi";
 import { FaBookmark } from "react-icons/fa6";
 import { AiTwotoneCheckCircle } from "react-icons/ai";
 import { RiCheckboxCircleFill } from "react-icons/ri";
-import { IoCloudUploadOutline } from "react-icons/io5";
 import "./styles.css";
 import CourseOverview from "./CourseOverview";
 import CourseDiscussion from "./CourseDiscussion";
@@ -20,15 +18,20 @@ import {
   addressValidator,
   selectValidator,
   youtubeLinkValidator,
+  googleDriveLinkValidator,
+  extractGoogleDriveFileId,
   isAdmin,
   formatToBackendIST,
 } from "../Common/Validation";
 import {
   createModule,
+  updateModule,
   getCourses,
   getModules,
   getReviews,
   getVideos,
+  uploadContent,
+  updateVideoTitle,
   addBookmark,
   removeBookmark,
   setVideoProgress,
@@ -37,27 +40,24 @@ import { CommonMessage } from "../Common/CommonMessage";
 import NodataImage from "../../assets/nodata.png";
 import CommonSelectField from "../Common/CommonSelectField";
 import { MdDelete } from "react-icons/md";
-import {
-  uploadCourseVideo,
-  deleteCourseVideo,
-} from "../ApiService/MultipartApi";
+import { deleteCourseVideo } from "../ApiService/MultipartApi";
 import CommonNodataFound from "../Common/CommonNoDataFound";
 import { CgPlayStopO } from "react-icons/cg";
 import { DeleteOutlined } from "@ant-design/icons";
 import { BsPlayCircle } from "react-icons/bs";
-
-const { Dragger } = Upload;
 
 export default function CourseVideos({
   setIsOpenCourseTab,
   clickedCourseDetails,
   setClickedCourseDetails,
   setCoursesData,
+  onEditCourse,
 }) {
   const [openAccordionIds, setOpenAccordionIds] = useState([]);
   const [modulesData, setModulesData] = useState([]);
   const [reviewsData, setReviewsData] = useState([]);
   const [isOpenAddModuleModal, setIsOpenAddModuleModal] = useState(false);
+  const [editModuleId, setEditModuleId] = useState(null);
   const [moduleName, setModuleName] = useState("");
   const [moduleNameError, setModuleNameError] = useState("");
   const [moduleTitle, setModuleTitle] = useState("");
@@ -71,16 +71,15 @@ export default function CourseVideos({
   const [moduleId, setModuleId] = useState(null);
   const [moduleIdError, setModuleIdError] = useState("");
   const videoTypeOptions = [
-    { id: "video", name: "Internal Video" },
+    { id: "google_drive", name: "Google Drive Link" },
     { id: "youtube", name: "Youtube Link" },
   ];
-  const [videoType, setVideoType] = useState("video");
+  const [videoType, setVideoType] = useState("google_drive");
   const [videoTypeError, setVideoTypeError] = useState("");
+  const [googleDriveUrl, setGoogleDriveUrl] = useState("");
+  const [googleDriveUrlError, setGoogleDriveUrlError] = useState("");
   const [youtubeUrl, setYoutubeUrl] = useState("");
   const [youtubeUrlError, setYoutubeUrlError] = useState("");
-  const [courseVideo, setCourseVideo] = useState(null);
-  const [courseVideoError, setCourseVideoError] = useState("");
-  const [courseVideoArray, setCourseVideoArray] = useState([]);
   const [moduleVideosMap, setModuleVideosMap] = useState({});
   const [moduleVideosLoadingMap, setModuleVideosLoadingMap] = useState({});
   const [activeVideo, setActiveVideo] = useState(null);
@@ -91,9 +90,20 @@ export default function CourseVideos({
   const [deleteConfirmationText, setDeleteConfirmationText] = useState("");
   const [deleteVideoLoading, setDeleteVideoLoading] = useState(false);
 
+  // edit video title modal states
+  const [isEditVideoModalOpen, setIsEditVideoModalOpen] = useState(false);
+  const [videoToEdit, setVideoToEdit] = useState(null);
+  const [editVideoTitle, setEditVideoTitle] = useState("");
+  const [editVideoTitleError, setEditVideoTitleError] = useState("");
+  const [editVideoLoading, setEditVideoLoading] = useState(false);
+  const [editVideoValidationTrigger, setEditVideoValidationTrigger] =
+    useState(false);
+
   const loginUserDetails = JSON.parse(localStorage.getItem("loginUserDetails"));
   const loginUserId = loginUserDetails?.id;
-  const [hours, minutes] = clickedCourseDetails.duration_period.split(":");
+  const [hours, minutes] = (
+    clickedCourseDetails?.duration_period || "0:0"
+  ).split(":");
 
   useEffect(() => {
     getModulesData(true, true);
@@ -159,6 +169,16 @@ export default function CourseVideos({
     }
   };
 
+  const handleEditModule = (mod) => {
+    setEditModuleId(mod.id);
+    setModuleName(mod.module_name || "");
+    setModuleNameError("");
+    setModuleTitle(mod.title || "");
+    setModuleTitleError("");
+    setValidationTrigger(false);
+    setIsOpenAddModuleModal(true);
+  };
+
   const handleCreateModule = async () => {
     setValidationTrigger(true);
     const moduleNameValidate = addressValidator(moduleName);
@@ -176,12 +196,25 @@ export default function CourseVideos({
       title: moduleTitle,
     };
     try {
-      await createModule(payload);
+      if (editModuleId) {
+        await updateModule({
+          module_id: editModuleId,
+          ...payload,
+        });
+      } else {
+        await createModule(payload);
+      }
+      const isEditing = Boolean(editModuleId);
       setTimeout(() => {
         setButtonLoading(false);
         formReset();
         getModulesData(false);
-        CommonMessage("success", "Module Created Successfully!");
+        CommonMessage(
+          "success",
+          isEditing
+            ? "Module Updated Successfully!"
+            : "Module Created Successfully!",
+        );
       }, 300);
     } catch (error) {
       setButtonLoading(false);
@@ -193,82 +226,44 @@ export default function CourseVideos({
     }
   };
 
-  const handleCourseVideo = ({ file }) => {
-    console.log("fileeeeee", file);
-    const ValidType =
-      file.type?.startsWith("video/") ||
-      file.name?.toLowerCase().endsWith(".mp4") ||
-      file.name?.toLowerCase().endsWith(".mov");
-
-    if (file.status === "uploading" || file.status === "removed") {
-      setCourseVideo(null);
-      setCourseVideoArray([]);
-      return;
-    }
-
-    if (ValidType) {
-      // Use originFileObj for Ant Design Upload
-      const actualFile = file.originFileObj || file;
-      setCourseVideo(actualFile);
-      setCourseVideoArray([file]);
-      console.log("DEBUG: File captured:", actualFile);
-      CommonMessage("success", "Video selected");
-    } else {
-      setCourseVideo(null);
-      setCourseVideoArray([]);
-      CommonMessage("error", "Only video files are accepted");
-    }
-  };
-
   const handleVideoUpload = async () => {
     const titleValidate = addressValidator(videoTitle);
     const moduleIdValidate = selectValidator(moduleId);
     const youtubeUrlValidate =
       videoType === "youtube" ? youtubeLinkValidator(youtubeUrl) : "";
-    const courseVideoValidate =
-      videoType === "video" || videoType === "google_drive"
-        ? selectValidator(courseVideo)
+    const googleDriveUrlValidate =
+      videoType === "google_drive"
+        ? googleDriveLinkValidator(googleDriveUrl)
         : "";
 
     setVideoTitleError(titleValidate);
     setModuleIdError(moduleIdValidate);
     setYoutubeUrlError(youtubeUrlValidate);
-    setCourseVideoError(courseVideoValidate);
+    setGoogleDriveUrlError(googleDriveUrlValidate);
 
     if (
       titleValidate ||
       moduleIdValidate ||
       youtubeUrlValidate ||
-      courseVideoValidate
+      googleDriveUrlValidate
     )
       return;
 
     setButtonLoading(true);
 
-    const formData = new FormData();
-
-    formData.append("module_id", moduleId);
-    formData.append("title", videoTitle);
-    formData.append("content_type", videoType);
-    formData.append("content_url", youtubeUrl);
-    formData.append("content", courseVideo);
-
-    console.log("DEBUG: Sending Payload:", {
+    const payload = {
       module_id: moduleId,
       title: videoTitle,
       content_type: videoType,
-      content_url: youtubeUrl,
-      file: courseVideo?.name,
-    });
+      content_url:
+        videoType === "youtube" ? youtubeUrl.trim() : googleDriveUrl.trim(),
+    };
 
-    for (let pair of formData.entries()) {
-      console.log(pair[0], pair[1]);
-    }
     try {
-      const response = await uploadCourseVideo(formData);
+      await uploadContent(payload);
       const currentModuleId = moduleId; // Capture moduleId before formReset
       setTimeout(() => {
-        CommonMessage("success", "Video Uploaded Successfully!");
+        CommonMessage("success", "Video Added Successfully!");
 
         // Refresh the specific module's videos immediately
         if (currentModuleId) {
@@ -287,6 +282,7 @@ export default function CourseVideos({
       CommonMessage(
         "error",
         error?.response?.data?.details ||
+          error?.response?.data?.message ||
           "Something went wrong. Try again later",
       );
     }
@@ -298,16 +294,83 @@ export default function CourseVideos({
     setIsDeleteModalVisible(true);
   };
 
+  const handleEditVideo = (lesson) => {
+    setVideoToEdit(lesson);
+    setEditVideoTitle(lesson.title || "");
+    setEditVideoTitleError("");
+    setEditVideoValidationTrigger(false);
+    setIsEditVideoModalOpen(true);
+  };
+
+  const editVideoFormReset = () => {
+    setIsEditVideoModalOpen(false);
+    setVideoToEdit(null);
+    setEditVideoTitle("");
+    setEditVideoTitleError("");
+    setEditVideoLoading(false);
+    setEditVideoValidationTrigger(false);
+  };
+
+  const handleUpdateVideoTitle = async () => {
+    setEditVideoValidationTrigger(true);
+    const titleValidate = addressValidator(editVideoTitle);
+    setEditVideoTitleError(titleValidate);
+    if (titleValidate || !videoToEdit) return;
+
+    setEditVideoLoading(true);
+    try {
+      await updateVideoTitle({
+        id: videoToEdit.id,
+        title: editVideoTitle,
+      });
+
+      const updatedTitle = editVideoTitle;
+      const targetVideo = videoToEdit;
+
+      setTimeout(() => {
+        CommonMessage("success", "Video Title Updated Successfully!");
+        getModuleVideos(targetVideo.module_id);
+        if (activeVideo && activeVideo.id === targetVideo.id) {
+          setActiveVideo((prev) => ({
+            ...prev,
+            title: updatedTitle,
+          }));
+        }
+        editVideoFormReset();
+      }, 300);
+    } catch (error) {
+      setEditVideoLoading(false);
+      CommonMessage(
+        "error",
+        error?.response?.data?.details || "Failed to update video title",
+      );
+    }
+  };
+
   const confirmDeleteVideo = async () => {
     if (!videoToDelete) return;
+    const deletedVideo = videoToDelete;
     setDeleteVideoLoading(true);
     try {
       const filename =
-        videoToDelete.content_type === "video" ? videoToDelete.filename : null;
-      await deleteCourseVideo({ id: videoToDelete.id, filename });
-      setTimeout(() => {
+        deletedVideo.content_type === "video" ? deletedVideo.filename : null;
+      await deleteCourseVideo({ id: deletedVideo.id, filename });
+      setTimeout(async () => {
         CommonMessage("success", "Video Deleted Successfully!");
-        getModuleVideos(videoToDelete.module_id);
+        const refreshedVideos = await getModuleVideos(deletedVideo.module_id);
+        if (activeVideo?.id === deletedVideo.id) {
+          if (refreshedVideos.length > 0) {
+            setActiveVideo(refreshedVideos[0]);
+          } else {
+            const fallbackVideo = Object.entries(moduleVideosMap)
+              .filter(
+                ([modId]) => Number(modId) !== Number(deletedVideo.module_id),
+              )
+              .flatMap(([, list]) => list || [])
+              .find((v) => v.id !== deletedVideo.id);
+            setActiveVideo(fallbackVideo || null);
+          }
+        }
         getCoursesData();
         setIsDeleteModalVisible(false);
         setVideoToDelete(null);
@@ -334,9 +397,11 @@ export default function CourseVideos({
       if (videos.length >= 1 && !activeVideo) {
         setActiveVideo(videos[0]);
       }
+      return videos;
     } catch (error) {
       setModuleVideosMap((prev) => ({ ...prev, [id]: [] }));
       console.log("get module videos error", error);
+      return [];
     } finally {
       setModuleVideosLoadingMap((prev) => ({ ...prev, [id]: false }));
     }
@@ -352,10 +417,38 @@ export default function CourseVideos({
         return parsedUrl.pathname.slice(1);
       }
 
+      if (parsedUrl.pathname.startsWith("/shorts/")) {
+        return parsedUrl.pathname.split("/shorts/")[1]?.split("/")[0] || "";
+      }
+
+      if (parsedUrl.pathname.startsWith("/embed/")) {
+        return parsedUrl.pathname.split("/embed/")[1]?.split("/")[0] || "";
+      }
+
       return parsedUrl.searchParams.get("v");
     } catch {
       return "";
     }
+  };
+
+  const getGoogleDriveId = (video) => {
+    if (!video) return "";
+    if (video.filename && /^[a-zA-Z0-9_-]{10,}$/.test(video.filename)) {
+      return video.filename;
+    }
+    return extractGoogleDriveFileId(video.file_path) || "";
+  };
+
+  const isGoogleVids = (video) =>
+    Boolean(video?.file_path?.includes("docs.google.com/videos/d/"));
+
+  const getGoogleDriveEmbedUrl = (video) => {
+    const driveId = getGoogleDriveId(video);
+    if (!driveId) return "";
+    if (isGoogleVids(video)) {
+      return `https://docs.google.com/videos/d/${driveId}/play?previewOnly=true`;
+    }
+    return `https://drive.google.com/file/d/${driveId}/preview?rm=minimal`;
   };
   const getMinutes = (duration) => {
     const [hours, minutes, seconds] = duration.split(":").map(Number);
@@ -404,6 +497,7 @@ export default function CourseVideos({
   const formReset = () => {
     setValidationTrigger(false);
     setIsOpenAddModuleModal(false);
+    setEditModuleId(null);
     setIsOpenUploadVideoDrawer(false);
     setButtonLoading(false);
     setModuleName("");
@@ -415,11 +509,12 @@ export default function CourseVideos({
     setVideoTitleError("");
     setModuleId(null);
     setModuleIdError("");
-    setVideoType("video");
+    setVideoType("google_drive");
     setVideoTypeError("");
-    setCourseVideoError("");
-    setCourseVideoArray([]);
-    setCourseVideoError("");
+    setGoogleDriveUrl("");
+    setGoogleDriveUrlError("");
+    setYoutubeUrl("");
+    setYoutubeUrlError("");
   };
 
   const handleVideoEnd = async () => {
@@ -454,6 +549,14 @@ export default function CourseVideos({
             <p className="common_heading">
               {clickedCourseDetails?.course_name || "-"}
             </p>
+            {isAdmin() && (
+              <Tooltip title="Edit Course">
+                <FiEdit
+                  className="courses_edit_icon"
+                  onClick={() => onEditCourse?.(clickedCourseDetails)}
+                />
+              </Tooltip>
+            )}
           </div>
         </Col>
         <Col
@@ -467,7 +570,10 @@ export default function CourseVideos({
             <>
               <button
                 className="courses_createcourse_button"
-                onClick={() => setIsOpenAddModuleModal(true)}
+                onClick={() => {
+                  setEditModuleId(null);
+                  setIsOpenAddModuleModal(true);
+                }}
               >
                 Create Module
               </button>
@@ -503,19 +609,22 @@ export default function CourseVideos({
                   width: "100%",
                   borderRadius: "8px",
                   border: "1px solid #eaecf0",
+                  marginBottom: "20px",
                 }}
               >
                 <iframe
-                  key={activeVideo?.file_path}
-                  src={`https://drive.google.com/file/d/${activeVideo?.filename}/preview?authuser=0&rm=minimal`}
-                  allow="autoplay; encrypted-media"
+                  key={getGoogleDriveId(activeVideo) || activeVideo?.file_path}
+                  src={getGoogleDriveEmbedUrl(activeVideo)}
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
                   allowFullScreen
                   style={{
                     position: "absolute",
-                    top: "-48px", // Cropping the Google Drive header
+                    top: isGoogleVids(activeVideo) ? "0" : "-48px", // Crop Drive pop-out header only
                     left: "0",
                     width: "100%",
-                    height: "calc(100% + 48px)",
+                    height: isGoogleVids(activeVideo)
+                      ? "100%"
+                      : "calc(100% + 48px)",
                     border: "none",
                   }}
                 ></iframe>
@@ -552,9 +661,19 @@ export default function CourseVideos({
               <CommonNodataFound message="No videos found" />
             </div>
           )}
-          <p className="coursevideos_active_video_title">
-            {activeVideo ? activeVideo.title : "Select a video to play"}
-          </p>
+          <div className="coursevideos_active_title_row">
+            <p className="coursevideos_active_video_title">
+              {activeVideo ? activeVideo.title : "Select a video to play"}
+            </p>
+            {activeVideo && isAdmin() && (
+              <Tooltip title="Edit Video Title">
+                <FiEdit
+                  className="courses_edit_icon"
+                  onClick={() => handleEditVideo(activeVideo)}
+                />
+              </Tooltip>
+            )}
+          </div>
           <div>
             <Tabs
               className="report_tabs"
@@ -708,7 +827,27 @@ export default function CourseVideos({
                       )}
                     </div>{" "}
                     {/* --------------header right--------------- */}
-                    <div className="coursevideos_accordion_arrowcontainer">
+                    <div
+                      className="coursevideos_accordion_arrowcontainer"
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "10px",
+                      }}
+                    >
+                      {isAdmin() && (
+                        <Tooltip title="Edit Module">
+                          <FiEdit
+                            size={16}
+                            className="coursevideos_module_edit_icon"
+                            style={{ color: isOpen ? "#fff" : "#667085" }}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleEditModule(item);
+                            }}
+                          />
+                        </Tooltip>
+                      )}
                       <IoIosArrowDown size={19} />
                     </div>
                   </header>
@@ -793,19 +932,31 @@ export default function CourseVideos({
                                       )}
 
                                       {isAdmin() && (
-                                        <DeleteOutlined
-                                          size={20}
-                                          className="coursevideos_delete_icon"
-                                          color="#f5222d"
-                                          style={{
-                                            flexShrink: 0,
-                                            cursor: "pointer",
-                                          }}
-                                          onClick={(e) => {
-                                            e.stopPropagation();
-                                            handleDeleteVideo(lesson);
-                                          }}
-                                        />
+                                        <>
+                                          <Tooltip title="Edit Video Title">
+                                            <FiEdit
+                                              size={15}
+                                              className="coursevideos_video_edit_icon"
+                                              onClick={(e) => {
+                                                e.stopPropagation();
+                                                handleEditVideo(lesson);
+                                              }}
+                                            />
+                                          </Tooltip>
+                                          <DeleteOutlined
+                                            size={20}
+                                            className="coursevideos_delete_icon"
+                                            color="#f5222d"
+                                            style={{
+                                              flexShrink: 0,
+                                              cursor: "pointer",
+                                            }}
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              handleDeleteVideo(lesson);
+                                            }}
+                                          />
+                                        </>
                                       )}
                                     </p>
                                     <p className="coursevideos_videotiming">
@@ -859,9 +1010,9 @@ export default function CourseVideos({
         </Col>
       </Row>
 
-      {/* create module modal */}
+      {/* create / edit module modal */}
       <Modal
-        title={"Add Module"}
+        title={editModuleId ? "Edit Module" : "Add Module"}
         open={isOpenAddModuleModal}
         onCancel={formReset}
         width="35%"
@@ -889,7 +1040,7 @@ export default function CourseVideos({
               onClick={handleCreateModule}
               className="courses_addmodule_modal_createbutton"
             >
-              {"Create"}
+              {editModuleId ? "Update" : "Create"}
             </Button>
           ),
         ]}
@@ -900,7 +1051,7 @@ export default function CourseVideos({
             required={true}
             onChange={(e) => {
               setModuleName(e.target.value);
-              if (validationTrigger) {
+              if (validationTrigger || editModuleId) {
                 setModuleNameError(addressValidator(e.target.value));
               }
             }}
@@ -915,7 +1066,7 @@ export default function CourseVideos({
             required={true}
             onChange={(e) => {
               setModuleTitle(e.target.value);
-              if (validationTrigger) {
+              if (validationTrigger || editModuleId) {
                 setModuleTitleError(addressValidator(e.target.value));
               }
             }}
@@ -970,6 +1121,8 @@ export default function CourseVideos({
               onChange={(e) => {
                 setVideoType(e.target.value);
                 setVideoTypeError(selectValidator(e.target.value));
+                setYoutubeUrlError("");
+                setGoogleDriveUrlError("");
               }}
               value={videoType}
               error={videoTypeError}
@@ -988,6 +1141,7 @@ export default function CourseVideos({
               <CommonInputField
                 required={true}
                 label="Youtube Url"
+                placeholder="https://www.youtube.com/watch?v=..."
                 onChange={(e) => {
                   setYoutubeUrl(e.target.value);
                   setYoutubeUrlError(youtubeLinkValidator(e.target.value));
@@ -1004,45 +1158,30 @@ export default function CourseVideos({
               lg={24}
               style={{ marginTop: "30px", marginBottom: "40px" }}
             >
-              <p className="common_inputfields_label">
-                Video <span style={{ color: "#d32f2f" }}>*</span>
-              </p>
-              <Dragger
-                className="profilepage_personalinfo_dragger"
-                multiple={false}
-                accept="video/*"
-                beforeUpload={(file) => {
-                  console.log(file);
-                  return false; // Prevent auto-upload
+              <CommonInputField
+                required={true}
+                label="Google Drive Link"
+                placeholder="https://drive.google.com/file/d/... or https://docs.google.com/videos/d/..."
+                onChange={(e) => {
+                  setGoogleDriveUrl(e.target.value);
+                  setGoogleDriveUrlError(
+                    googleDriveLinkValidator(e.target.value),
+                  );
                 }}
-                maxCount={1}
-                onChange={handleCourseVideo}
-                fileList={courseVideoArray}
+                value={googleDriveUrl}
+                error={googleDriveUrlError}
+              />
+              <p
+                style={{
+                  fontSize: "12px",
+                  color: "#667085",
+                  marginTop: googleDriveUrlError ? "30px" : "6px",
+                  lineHeight: "1.4",
+                }}
               >
-                <IoCloudUploadOutline
-                  size={45}
-                  color="#0056b3"
-                  style={{ marginBottom: "16px" }}
-                />
-                <p className="ant-upload-text">
-                  Click or drag video to this area to upload
-                </p>
-                <p className="ant-upload-hint">
-                  Strictly prohibited from uploading company data or other
-                  banned files.
-                </p>
-              </Dragger>
-              {courseVideoError && (
-                <p
-                  style={{
-                    fontSize: "12px",
-                    color: "#d32f2f",
-                    marginTop: "4px",
-                  }}
-                >
-                  Course Video{courseVideoError}
-                </p>
-              )}
+                Ensure Google Drive sharing is set to "Anyone with the link"
+                (Viewer) so authorized users can play it directly here.
+              </p>
             </Col>
           )}
         </Row>
@@ -1108,6 +1247,55 @@ export default function CourseVideos({
               placeholder="Type Delete"
             />
           </div>
+        </div>
+      </Modal>
+
+      {/* edit video title modal */}
+      <Modal
+        title="Edit Video Title"
+        open={isEditVideoModalOpen}
+        onCancel={editVideoFormReset}
+        width="35%"
+        footer={[
+          <Button
+            key="cancel"
+            onClick={editVideoFormReset}
+            className="courses_addmodule_modal_cancelbutton"
+          >
+            Cancel
+          </Button>,
+
+          editVideoLoading ? (
+            <Button
+              key="update"
+              type="primary"
+              className="courses_addmodule_modal_loading_createbutton"
+            >
+              <CommonSpinner />
+            </Button>
+          ) : (
+            <Button
+              key="update"
+              type="primary"
+              onClick={handleUpdateVideoTitle}
+              className="courses_addmodule_modal_createbutton"
+            >
+              Update
+            </Button>
+          ),
+        ]}
+      >
+        <div style={{ marginTop: "20px", marginBottom: "25px" }}>
+          <CommonInputField
+            label="Video Title"
+            required={true}
+            onChange={(e) => {
+              setEditVideoTitle(e.target.value);
+              setEditVideoTitleError(addressValidator(e.target.value));
+            }}
+            value={editVideoTitle}
+            error={editVideoTitleError}
+          />
         </div>
       </Modal>
     </div>

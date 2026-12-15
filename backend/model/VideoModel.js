@@ -46,6 +46,33 @@ const VideoModel = {
     }
   },
 
+  updateVideoTitle: async (id, title) => {
+    try {
+      const trimmedTitle = title ? String(title).trim() : "";
+      if (!id || !trimmedTitle || trimmedTitle.length <= 2) {
+        throw new Error("Video ID and a valid title are required");
+      }
+
+      const [existing] = await pool.query(
+        `SELECT id FROM course_videos WHERE id = ? AND is_deleted = 0`,
+        [id],
+      );
+
+      if (existing.length === 0) {
+        throw new Error("Video not found");
+      }
+
+      const [result] = await pool.query(
+        `UPDATE course_videos SET title = ? WHERE id = ? AND is_deleted = 0`,
+        [trimmedTitle, id],
+      );
+
+      return result.affectedRows;
+    } catch (error) {
+      throw new Error(error.message);
+    }
+  },
+
   async getVideosByCourse(courseId, module_id, user_id) {
     try {
       const [videos] = await pool.query(

@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useRef } from "react";
-import { Col, Drawer, Row } from "antd";
+import { Col, Drawer, Row, Tooltip } from "antd";
 import CommonOutlinedInput from "../Common/CommonOutlinedInput";
 import { CiSearch } from "react-icons/ci";
 import { IoIosClose } from "react-icons/io";
 import { FaRegNoteSticky } from "react-icons/fa6";
 import { LuClock4 } from "react-icons/lu";
 import { IoArrowForwardOutline } from "react-icons/io5";
+import { FiEdit } from "react-icons/fi";
 import ProblemSolvingImage from "../../assets/problem_solving_tab academy.png";
 import "./styles.css";
 import CourseVideos from "./CourseVideos";
@@ -18,7 +19,7 @@ import {
 } from "../Common/Validation";
 import CommonSpinner from "../Common/CommonSpinner";
 import { CommonMessage } from "../Common/CommonMessage";
-import { getCourses, createCourse } from "../ApiService/action";
+import { getCourses, createCourse, updateCourse } from "../ApiService/action";
 import CommonNodataFound from "../Common/CommonNoDataFound";
 
 export default function Courses() {
@@ -27,6 +28,7 @@ export default function Courses() {
   const [searchValue, setSearchValue] = useState("");
   const [isOpenCourseTab, setIsOpenCourseTab] = useState(true);
   const [isOpenAddCourseDrawer, setIsOpenAddCourseDrawer] = useState(false);
+  const [editCourseId, setEditCourseId] = useState(null);
   const [courseName, setCourseName] = useState("");
   const [courseNameError, setCourseNameError] = useState("");
   const [courseBannerBase64, setCourseBannerBase64] = useState("");
@@ -47,10 +49,13 @@ export default function Courses() {
     try {
       const response = await getCourses({ searchName: search });
       console.log("get courses response", response);
-      setCoursesData(response?.data?.data || []);
+      const courses = response?.data?.data || [];
+      setCoursesData(courses);
+      return courses;
     } catch (error) {
       setCoursesData([]);
       console.log("get course error", error);
+      return [];
     }
   };
 
@@ -65,6 +70,21 @@ export default function Courses() {
     searchTimeoutRef.current = setTimeout(() => {
       getCoursesData(value);
     }, 500);
+  };
+
+  const handleEditCourse = (course) => {
+    if (!course) return;
+    setEditCourseId(course.id);
+    setCourseName(course.course_name || "");
+    setCourseNameError("");
+    setCourseBannerBase64(course.base64string || "");
+    setCourseBannerError("");
+    setDescription(course.description || "");
+    setDescriptionError("");
+    setOutcomes(course.outcomes || "");
+    setOutcomesError("");
+    setValidationTrigger(false);
+    setIsOpenAddCourseDrawer(true);
   };
 
   const handleCourseCreate = async () => {
@@ -97,10 +117,32 @@ export default function Courses() {
     };
 
     try {
-      await createCourse(payload);
+      if (editCourseId) {
+        await updateCourse({
+          course_id: editCourseId,
+          ...payload,
+        });
+      } else {
+        await createCourse(payload);
+      }
+
+      const updatedCourses = await getCoursesData(searchValue);
+      if (editCourseId && clickedCourseDetails?.id === editCourseId) {
+        const updatedSelected = updatedCourses.find(
+          (c) => c.id === editCourseId,
+        );
+        if (updatedSelected) {
+          setClickedCourseDetails(updatedSelected);
+        }
+      }
+
       setTimeout(() => {
-        CommonMessage("success", "Course Created Successfully!");
-        getCoursesData(searchValue);
+        CommonMessage(
+          "success",
+          editCourseId
+            ? "Course Updated Successfully!"
+            : "Course Created Successfully!",
+        );
         formReset();
       }, 300);
     } catch (error) {
@@ -117,6 +159,7 @@ export default function Courses() {
     setButtonLoading(false);
     setValidationTrigger(false);
     setIsOpenAddCourseDrawer(false);
+    setEditCourseId(null);
     setCourseName("");
     setCourseNameError("");
     setCourseBannerBase64("");
@@ -179,7 +222,10 @@ export default function Courses() {
               {isAdmin() && (
                 <button
                   className="courses_createcourse_button"
-                  onClick={() => setIsOpenAddCourseDrawer(true)}
+                  onClick={() => {
+                    setEditCourseId(null);
+                    setIsOpenAddCourseDrawer(true);
+                  }}
                 >
                   Create Course
                 </button>
@@ -208,9 +254,22 @@ export default function Courses() {
                         />
 
                         <div className="courses_cards_contentcontainer">
-                          <p className="courses_course_title">
-                            {item.course_name}
-                          </p>
+                          <div className="courses_card_title_row">
+                            <p className="courses_course_title">
+                              {item.course_name}
+                            </p>
+                            {isAdmin() && (
+                              <Tooltip title="Edit Course">
+                                <FiEdit
+                                  className="courses_edit_icon"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleEditCourse(item);
+                                  }}
+                                />
+                              </Tooltip>
+                            )}
+                          </div>
 
                           <Row className="courses_modules_row_container">
                             <Col
@@ -264,11 +323,12 @@ export default function Courses() {
           clickedCourseDetails={clickedCourseDetails}
           setClickedCourseDetails={setClickedCourseDetails}
           setCoursesData={setCoursesData}
+          onEditCourse={handleEditCourse}
         />
       )}
 
       <Drawer
-        title="Create Course"
+        title={editCourseId ? "Edit Course" : "Create Course"}
         open={isOpenAddCourseDrawer}
         onClose={formReset}
         size={"40%"}
@@ -286,7 +346,7 @@ export default function Courses() {
               required={true}
               onChange={(e) => {
                 setCourseName(e.target.value);
-                if (validationTrigger) {
+                if (validationTrigger || editCourseId) {
                   setCourseNameError(addressValidator(e.target.value));
                 }
               }}
@@ -329,7 +389,7 @@ export default function Courses() {
               required={true}
               onChange={(e) => {
                 setDescription(e.target.value);
-                if (validationTrigger) {
+                if (validationTrigger || editCourseId) {
                   setDescriptionError(addressValidator(e.target.value));
                 }
               }}
@@ -343,7 +403,7 @@ export default function Courses() {
               required={true}
               onChange={(e) => {
                 setOutcomes(e.target.value);
-                if (validationTrigger) {
+                if (validationTrigger || editCourseId) {
                   setOutcomesError(addressValidator(e.target.value));
                 }
               }}
@@ -364,7 +424,7 @@ export default function Courses() {
                 className="courses_createcourses_drawer_submitbutton"
                 onClick={handleCourseCreate}
               >
-                Submit
+                {editCourseId ? "Update" : "Submit"}
               </button>
             )}
           </div>

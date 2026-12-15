@@ -12,6 +12,7 @@ import { userWiseBookmarks, removeBookmark } from "../ApiService/action";
 import { CommonMessage } from "../Common/CommonMessage";
 import { useNavigate } from "react-router-dom";
 import CommonPdfViewer from "../Common/CommonPdfViewer";
+import { extractGoogleDriveFileId } from "../Common/Validation";
 import "./styles.css";
 
 export default function Bookmarks() {
@@ -133,6 +134,9 @@ export default function Bookmarks() {
     } else if (activeTab === "Video") {
       setCurrentVideo({
         url: `${API_URL}${item.file_path}`,
+        file_path: item.file_path,
+        filename: item.filename,
+        content_type: item.content_type,
         title: item.video_title,
       });
       setIsVideoFullOpen(true);
@@ -264,10 +268,89 @@ export default function Bookmarks() {
               />
             </div>
             <div className="video-content-area">
-              <video controls autoPlay className="full-video-player">
-                <source src={currentVideo.url} type="video/mp4" />
-                Your browser does not support the video tag.
-              </video>
+              {currentVideo.content_type === "youtube" ? (
+                <iframe
+                  src={`https://www.youtube.com/embed/${(() => {
+                    try {
+                      const parsedUrl = new URL(currentVideo.file_path);
+                      if (parsedUrl.hostname === "youtu.be") {
+                        return parsedUrl.pathname.slice(1);
+                      }
+                      if (parsedUrl.pathname.startsWith("/shorts/")) {
+                        return (
+                          parsedUrl.pathname
+                            .split("/shorts/")[1]
+                            ?.split("/")[0] || ""
+                        );
+                      }
+                      if (parsedUrl.pathname.startsWith("/embed/")) {
+                        return (
+                          parsedUrl.pathname
+                            .split("/embed/")[1]
+                            ?.split("/")[0] || ""
+                        );
+                      }
+                      return parsedUrl.searchParams.get("v") || "";
+                    } catch {
+                      return "";
+                    }
+                  })()}`}
+                  allowFullScreen
+                  allow="autoplay; encrypted-media"
+                  className="full-video-player"
+                  style={{ border: "none", width: "100%", height: "100%" }}
+                />
+              ) : currentVideo.content_type === "google_drive" ? (
+                <div
+                  style={{
+                    position: "relative",
+                    overflow: "hidden",
+                    width: "100%",
+                    height: "100%",
+                  }}
+                >
+                  <iframe
+                    src={(() => {
+                      const driveId =
+                        currentVideo.filename &&
+                        /^[a-zA-Z0-9_-]{10,}$/.test(currentVideo.filename)
+                          ? currentVideo.filename
+                          : extractGoogleDriveFileId(currentVideo.file_path);
+                      if (
+                        currentVideo.file_path?.includes(
+                          "docs.google.com/videos/d/",
+                        )
+                      ) {
+                        return `https://docs.google.com/videos/d/${driveId}/play?previewOnly=true`;
+                      }
+                      return `https://drive.google.com/file/d/${driveId}/preview?rm=minimal`;
+                    })()}
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
+                    allowFullScreen
+                    style={{
+                      position: "absolute",
+                      top: currentVideo.file_path?.includes(
+                        "docs.google.com/videos/d/",
+                      )
+                        ? "0"
+                        : "-48px",
+                      left: 0,
+                      width: "100%",
+                      height: currentVideo.file_path?.includes(
+                        "docs.google.com/videos/d/",
+                      )
+                        ? "100%"
+                        : "calc(100% + 48px)",
+                      border: "none",
+                    }}
+                  />
+                </div>
+              ) : (
+                <video controls autoPlay className="full-video-player">
+                  <source src={currentVideo.url} type="video/mp4" />
+                  Your browser does not support the video tag.
+                </video>
+              )}
             </div>
           </div>
         </div>

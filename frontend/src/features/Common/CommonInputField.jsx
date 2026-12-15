@@ -41,6 +41,7 @@ export default function CommonInputField({
       label === "Portfolio Link" ||
       label === "Project Link" ||
       label === "Youtube Url" ||
+      label === "Google Drive Link" ||
       label === "Attendance Sheet Link" ||
       label === "Job ID / Code" ||
       label === "Offered Salary / CTC" ||

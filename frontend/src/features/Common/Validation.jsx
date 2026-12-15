@@ -636,10 +636,51 @@ export const formatAddress = (value) => {
 
 export const youtubeLinkValidator = (link) => {
   let error = "";
-  if (link.length >= 1 && !youtubeLinkRegex.test(link))
-    error = "  is not valid";
+  if (!link || link.trim().length === 0) error = " is required";
+  else if (!youtubeLinkRegex.test(link.trim())) error = "  is not valid";
 
   return error;
+};
+
+export const extractGoogleDriveFileId = (link) => {
+  if (!link || typeof link !== "string") return "";
+  try {
+    const parsed = new URL(link.trim());
+    const hostname = parsed.hostname.toLowerCase();
+    if (hostname !== "drive.google.com" && hostname !== "docs.google.com") {
+      return "";
+    }
+    if (parsed.pathname.includes("/folders/")) {
+      return "";
+    }
+    const filePathMatch = parsed.pathname.match(
+      /\/(?:file|videos)\/d\/([a-zA-Z0-9_-]{10,})/,
+    );
+    if (filePathMatch) {
+      return filePathMatch[1];
+    }
+    if (
+      parsed.pathname === "/open" ||
+      parsed.pathname === "/uc" ||
+      parsed.pathname.startsWith("/file/")
+    ) {
+      const idParam = parsed.searchParams.get("id");
+      if (idParam && /^[a-zA-Z0-9_-]{10,}$/.test(idParam)) {
+        return idParam;
+      }
+    }
+    return "";
+  } catch {
+    return "";
+  }
+};
+
+export const googleDriveLinkValidator = (link) => {
+  if (!link || link.trim().length === 0) return " is required";
+  if (!extractGoogleDriveFileId(link)) {
+    return " must be a valid Google Drive video URL";
+  }
+  return "";
 };
 
 export const otpValidator = (otp) => {

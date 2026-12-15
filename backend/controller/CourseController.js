@@ -23,6 +23,29 @@ const createCourse = async (request, response) => {
   }
 };
 
+const updateCourse = async (request, response) => {
+  const { course_id, course_name, image, description, outcomes } = request.body;
+  try {
+    const result = await CourseModel.updateCourse(
+      course_id,
+      course_name,
+      image,
+      description,
+      outcomes,
+    );
+
+    return response.status(200).send({
+      message: "Course updated successfully",
+      data: result,
+    });
+  } catch (error) {
+    response.status(500).send({
+      message: "Error while updating course",
+      details: error.message,
+    });
+  }
+};
+
 const getCourses = async (request, response) => {
   const { course_id, searchName } = request.query;
   try {
@@ -56,6 +79,28 @@ const createModule = async (request, response) => {
   } catch (error) {
     response.status(500).send({
       message: "Error while inserting module",
+      details: error.message,
+    });
+  }
+};
+
+const updateModule = async (request, response) => {
+  const { module_id, course_id, module_name, title } = request.body;
+  try {
+    const result = await CourseModel.updateModule(
+      module_id,
+      course_id,
+      module_name,
+      title,
+    );
+
+    return response.status(200).send({
+      message: "Module updated successfully",
+      data: result,
+    });
+  } catch (error) {
+    response.status(500).send({
+      message: "Error while updating module",
       details: error.message,
     });
   }
@@ -142,8 +187,10 @@ const insertDiscussion = async (request, response) => {
 
 module.exports = {
   createCourse,
+  updateCourse,
   getCourses,
   createModule,
+  updateModule,
   getModules,
   insertReview,
   getReviews,
