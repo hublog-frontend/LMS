@@ -254,12 +254,15 @@ const getUserById = async (request, response) => {
 };
 
 const getAllUsers = async (request, response) => {
-  const { user_name, mobile, email, page, limit } = request.body;
+  const { search, user_name, mobile, email, whatsapp_number, page, limit } =
+    request.body;
   try {
     const user = await UserModel.getAllUsers(
+      search,
       user_name,
       mobile,
       email,
+      whatsapp_number,
       page,
       limit,
     );

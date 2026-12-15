@@ -1,8 +1,9 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import axios from "axios";
 import {
   Drawer,
   Button,
+  Input,
   Tag,
   Space,
   Card,
@@ -65,6 +66,7 @@ import CommonInputField from "../Common/CommonInputField";
 import CommonSpinner from "../Common/CommonSpinner";
 import CommonSelectField from "../Common/CommonSelectField";
 import { IoMdInformationCircleOutline } from "react-icons/io";
+import { CiSearch } from "react-icons/ci";
 
 // Use unpkg CDN to completely bypass Vite bundler for the worker
 pdfjs.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${pdfjs.version}/build/pdf.worker.min.mjs`;
@@ -72,6 +74,8 @@ pdfjs.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${pdfjs.vers
 const Students = () => {
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [searchValue, setSearchValue] = useState("");
+  const searchTimeoutRef = useRef(null);
   const [pagination, setPagination] = useState({
     page: 1,
     limit: 10,
@@ -109,6 +113,11 @@ const Students = () => {
 
   useEffect(() => {
     getRegionData();
+    return () => {
+      if (searchTimeoutRef.current) {
+        clearTimeout(searchTimeoutRef.current);
+      }
+    };
   }, []);
 
   const getRegionData = async () => {
@@ -127,10 +136,15 @@ const Students = () => {
   const fetchUsers = async (
     page = pagination.page,
     limit = pagination.limit,
+    search = searchValue,
   ) => {
     setLoading(true);
     try {
-      const response = await getAllUsers({ page, limit });
+      const payload = { page, limit };
+      if (search && search.trim()) {
+        payload.search = search.trim();
+      }
+      const response = await getAllUsers(payload);
       if (response.data?.success || response.status === 200) {
         const data = response.data.data;
         setUsers(data.users || []);
@@ -147,8 +161,21 @@ const Students = () => {
     }
   };
 
+  const handleSearch = (e) => {
+    const value = e.target.value;
+    setSearchValue(value);
+
+    if (searchTimeoutRef.current) {
+      clearTimeout(searchTimeoutRef.current);
+    }
+
+    searchTimeoutRef.current = setTimeout(() => {
+      fetchUsers(1, pagination.limit, value);
+    }, 400);
+  };
+
   const handlePaginationChange = (pageConfig) => {
-    fetchUsers(pageConfig.page, pageConfig.limit);
+    fetchUsers(pageConfig.page, pageConfig.limit, searchValue);
   };
 
   const handleViewDetails = async (record) => {
@@ -515,6 +542,20 @@ const Students = () => {
           )}
         </div>
       </div>
+
+      <Row gutter={12} style={{ marginTop: "20px", marginBottom: "16px" }}>
+        <Col xs={24} sm={16} md={12} lg={8}>
+          <Input
+            className="common_antd_inputfield"
+            placeholder="Search by name, email, phone or WhatsApp"
+            prefix={<CiSearch size={16} />}
+            allowClear
+            value={searchValue}
+            onChange={handleSearch}
+          />
+        </Col>
+      </Row>
+
       <div className="questions_table_container">
         <CommonTable
           columns={columns}

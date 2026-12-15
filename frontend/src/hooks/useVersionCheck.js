@@ -10,6 +10,11 @@ export const useVersionCheck = (interval = 10000) => {
   const [latestVersion, setLatestVersion] = useState(null);
   const [isNewVersionAvailable, setIsNewVersionAvailable] = useState(false);
 
+  // Skip version check in localhost
+  const isLocalhost =
+    window.location.hostname === "localhost" ||
+    window.location.hostname === "127.0.0.1";
+
   const fetchVersion = async () => {
     try {
       // Fetch version.json with cache busting
@@ -39,6 +44,9 @@ export const useVersionCheck = (interval = 10000) => {
   };
 
   useEffect(() => {
+    // Don't check version in local
+    if (isLocalhost) return;
+
     // Check on startup
     fetchVersion();
 
@@ -49,7 +57,7 @@ export const useVersionCheck = (interval = 10000) => {
 
     // Cleanup on unmount
     return () => clearInterval(timer);
-  }, [currentVersion, interval]);
+  }, [currentVersion, interval, isLocalhost]);
 
   return { currentVersion, latestVersion, isNewVersionAvailable };
 };

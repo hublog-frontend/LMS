@@ -570,9 +570,63 @@ const UserModel = {
     }
   },
 
-  getAllUsers: async (user_name, mobile, email, page, limit) => {
+  getAllUsers: async (
+    search,
+    user_name,
+    mobile,
+    email,
+    whatsapp_number,
+    page,
+    limit,
+  ) => {
     try {
-      const queryParams = [];
+      const filterParams = [];
+      let filterConditions = "";
+
+      if (search && String(search).trim() !== "") {
+        const searchPattern = `%${String(search).trim()}%`;
+        filterConditions += ` AND (
+          IFNULL(user_name, '') LIKE ?
+          OR IFNULL(email, '') LIKE ?
+          OR IFNULL(phone, '') LIKE ?
+          OR IFNULL(whatsapp_number, '') LIKE ?
+          OR CONCAT(IFNULL(phone_code, ''), IFNULL(phone, '')) LIKE ?
+          OR CONCAT(IFNULL(phone_code, ''), ' ', IFNULL(phone, '')) LIKE ?
+          OR CONCAT(IFNULL(whatsapp_code, ''), IFNULL(whatsapp_number, '')) LIKE ?
+          OR CONCAT(IFNULL(whatsapp_code, ''), ' ', IFNULL(whatsapp_number, '')) LIKE ?
+        )`;
+        filterParams.push(
+          searchPattern,
+          searchPattern,
+          searchPattern,
+          searchPattern,
+          searchPattern,
+          searchPattern,
+          searchPattern,
+          searchPattern,
+        );
+      }
+
+      if (user_name && String(user_name).trim() !== "") {
+        filterConditions += ` AND user_name LIKE ?`;
+        filterParams.push(`%${String(user_name).trim()}%`);
+      }
+
+      if (mobile && String(mobile).trim() !== "") {
+        filterConditions += ` AND phone LIKE ?`;
+        filterParams.push(`%${String(mobile).trim()}%`);
+      }
+
+      if (email && String(email).trim() !== "") {
+        filterConditions += ` AND email LIKE ?`;
+        filterParams.push(`%${String(email).trim()}%`);
+      }
+
+      if (whatsapp_number && String(whatsapp_number).trim() !== "") {
+        filterConditions += ` AND whatsapp_number LIKE ?`;
+        filterParams.push(`%${String(whatsapp_number).trim()}%`);
+      }
+
       let getQuery = `SELECT
                         id,
                         user_name,
@@ -589,29 +643,14 @@ const UserModel = {
                         is_active,
                         created_date
                     FROM users
-                    WHERE 1 = 1`;
+                    WHERE 1 = 1${filterConditions}`;
 
       let totalQuery = `SELECT
                         COUNT(id) AS total
                     FROM users
-                    WHERE 1 = 1`;
+                    WHERE 1 = 1${filterConditions}`;
 
-      if (user_name) {
-        getQuery += ` AND user_name LIKE '%${user_name}%'`;
-        totalQuery += ` AND user_name LIKE '%${user_name}%'`;
-      }
-
-      if (mobile) {
-        getQuery += ` AND phone LIKE '%${mobile}%'`;
-        totalQuery += ` AND phone LIKE '%${mobile}%'`;
-      }
-
-      if (email) {
-        getQuery += ` AND email LIKE '%${email}%'`;
-        totalQuery += ` AND email LIKE '%${email}%'`;
-      }
-
-      const [totalResult] = await pool.query(totalQuery);
+      const [totalResult] = await pool.query(totalQuery, filterParams);
 
       const total = totalResult[0]?.total || 0;
       const pageNumber = parseInt(page, 10) || 1;
@@ -619,7 +658,7 @@ const UserModel = {
       const offset = (pageNumber - 1) * limitNumber;
 
       getQuery += ` ORDER BY user_name ASC LIMIT ? OFFSET ?`;
-      queryParams.push(limitNumber, offset);
+      const queryParams = [...filterParams, limitNumber, offset];
 
       const [users] = await pool.query(getQuery, queryParams);
 
